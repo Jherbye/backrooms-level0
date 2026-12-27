@@ -1,0 +1,117 @@
+const $=id=>document.getElementById(id);
+const N=21,S=4,players=new Map();
+let grid,monster,fuses,exit,state='menu',path=[],think=0,start=0,found=0,actx;
+const R=new THREE.WebGLRenderer({antialias:true});R.domElement.className='game';R.setSize(innerWidth,innerHeight);document.body.prepend(R.domElement);
+const cam=new THREE.PerspectiveCamera(50,innerWidth/innerHeight,.1,300);let scene;
+onresize=()=>{cam.aspect=innerWidth/innerHeight;cam.updateProjectionMatrix();R.setSize(innerWidth,innerHeight)};
+
+// Room + phones
+const code=Math.random().toString(36).slice(2,7).toUpperCase();
+const peer=new Peer('lvl0-'+code);
+peer.on('open',()=>{const u=new URL('controller.html?room='+code,location.href).href;new QRCode($('qr'),{text:u,width:200,height:200});$('code').textContent='Room '+code});
+peer.on('error',e=>$('code').textContent='Connection problem ('+e.type+'). Reload the page.');
+peer.on('connection',c=>{
+ c.on('data',d=>{
+  let p=players.get(c.pid);
+  if(d.t==='join'){
+   p=players.get(d.pid);
+   if(!p){if(players.size>=4||state!=='menu')return c.send({msg:'Room is full or a game is running. Wait for the next round, then tap Join.'});
+    p={color:COLORS[[0,1,2,3].find(i=>![...players.values()].some(q=>q.slot===i))],slot:[0,1,2,3].find(i=>![...players.values()].some(q=>q.slot===i)),x:0,y:0,stam:1};players.set(d.pid,p)}
+   c.pid=d.pid;p.conn=c;p.name=d.name;if(state==='menu')p.char=d.char;lobby();return}
+  if(!p)return;
+  if(d.t==='in'){p.x=Math.max(-1,Math.min(1,+d.x||0));p.y=Math.max(-1,Math.min(1,+d.y||0));p.run=d.run}
+  if(d.t==='start')begin();
+ });
+ c.on('close',()=>{const p=players.get(c.pid);if(!p||p.conn!==c)return;p.x=p.y=0;if(state==='menu'){players.delete(c.pid);lobby()}});
+});
+function lobby(){$('list').replaceChildren(...[...players.values()].map(p=>{const e=document.createElement('button');e.textContent=p.name+' as '+PLAYERS[p.char];e.style.borderColor='#'+p.color.toString(16).padStart(6,'0');send(p,'You are in. Press Start when everyone has joined.');return e}))}
+function send(p,msg,v){if(p.conn&&p.conn.open)p.conn.send({msg,v})}
+const all=(m,v)=>players.forEach(p=>send(p,m,v));
+
+// Maze
+function maze(){
+ grid=Array.from({length:N},()=>Array(N).fill(1));const st=[[1,1]];grid[1][1]=0;
+ while(st.length){const[x,y]=st[st.length-1];const o=[[2,0],[-2,0],[0,2],[0,-2]].filter(([a,b])=>grid[y+b]?.[x+a]===1&&x+a>0&&x+a<N-1);
+  if(!o.length){st.pop();continue}const[a,b]=o[Math.random()*o.length|0];grid[y+b/2][x+a/2]=grid[y+b][x+a]=0;st.push([x+a,y+b])}
+ for(let y=1;y<N-1;y++)for(let x=1;x<N-1;x++)if(Math.random()<.42)grid[y][x]=0;
+}
+const open=(x,z)=>grid[Math.round(z/S)]?.[Math.round(x/S)]===0;
+const free=(x,z,r=.5)=>[[r,r],[r,-r],[-r,r],[-r,-r]].every(([a,b])=>open(x+a,z+b));
+const dist=(a,b)=>Math.hypot(a.x-b.x,a.z-b.z);
+function spot(minFrom){let p,n=0;do{p={x:(1+Math.random()*(N-2)|0)*S,z:(1+Math.random()*(N-2)|0)*S}}while((!open(p.x,p.z)||dist(p,{x:S,z:S})<minFrom)&&++n<999);return p}
+
+function begin(){
+ if(state!=='menu'||!players.size)return;
+ sound();maze();scene=new THREE.Scene();scene.background=new THREE.Color(0x000000);
+ scene.add(new THREE.HemisphereLight(0xfff3a0,0x222010,.09));
+ const floor=part(scene,box(N*S,.2,N*S),0x8c7d3c,(N-1)*S/2,-.1,(N-1)*S/2);
+ const cells=[];grid.forEach((r,y)=>r.forEach((v,x)=>v&&cells.push([x,y])));
+ const walls=new THREE.InstancedMesh(box(S,2.6,S),new THREE.MeshStandardMaterial({map:paper()}),cells.length),m=new THREE.Matrix4();
+ cells.forEach(([x,y],i)=>walls.setMatrixAt(i,m.makeTranslation(x*S,1.3,y*S)));scene.add(walls);
+ players.forEach(p=>{p.model=makeModel(p.char,p.color);p.pos=p.model.position;p.pos.set(S+(p.slot%2)*.8,0,S+(p.slot>1)*.8);p.down=false;p.rev=0;p.stam=1;
+  p.light=new THREE.PointLight(0xfff5cc,.45,6);p.torch=new THREE.SpotLight(0xfff1c0,2.2,20,.48,.6);scene.add(p.model,p.light,p.torch,p.torch.target);send(p,'Find 5 fuses. Then everyone reaches the green exit.')});
+ monster=makeModel($('mon').value);const s=spot(45);monster.position.set(s.x,0,s.z);
+ const red=new THREE.PointLight(0xff1100,.5,5);red.position.set(0,2.5,1);monster.add(red);scene.add(monster);
+ fuses=Array.from({length:5},()=>{const p=spot(16),f=part(scene,cyl(.25,.25,.8),0x55ffee,p.x,.8,p.z,true);return f});
+ const e=spot(50);exit=part(scene,box(2,3,.4),0x33ff66,e.x,1.5,e.z,true);
+ found=0;path=[];think=0;start=performance.now();state='play';$('menu').hidden=true;
+}
+function bfs(from,to){
+ const k=p=>[Math.round(p.x/S),Math.round(p.z/S)],[sx,sy]=k(from),[tx,ty]=k(to),prev={[sx+','+sy]:null},q=[[sx,sy]];
+ while(q.length){const[x,y]=q.shift();if(x===tx&&y===ty){const out=[];let c=[x,y];while(c){out.unshift({x:c[0]*S,z:c[1]*S});c=prev[c]}out.shift();return out.length?out:[{x:to.x,z:to.z}]}
+  for(const[a,b]of[[1,0],[-1,0],[0,1],[0,-1]]){const n=(x+a)+','+(y+b);if(grid[y+b]?.[x+a]===0&&!(n in prev)){prev[n]=[x,y];q.push([x+a,y+b])}}}
+ return[]}
+function move(o,dx,dz,r){if(free(o.x+dx,o.z,r))o.x+=dx;if(free(o.x,o.z+dz,r))o.z+=dz}
+
+function step(dt,t){
+ const up=[...players.values()].filter(p=>!p.down);
+ players.forEach(p=>{
+  const moving=!p.down&&Math.hypot(p.x,p.y)>.15,run=moving&&p.run&&p.stam>.05;p.noisy=run;
+  p.stam=Math.max(0,Math.min(1,p.stam+(run?-.3:.15)*dt));
+  if(moving){const v=(run?6.5:4)*dt;move(p.pos,p.x*v,p.y*v,.45);p.model.rotation.y=Math.atan2(p.x,p.y)}
+  animate(p.model,t,moving);p.model.rotation.x=p.down?-1.45:0;p.light.position.set(p.pos.x,2.4,p.pos.z);
+  const a=p.model.rotation.y;p.torch.position.set(p.pos.x,1.8,p.pos.z);p.torch.target.position.set(p.pos.x+Math.sin(a)*6,0,p.pos.z+Math.cos(a)*6);
+  p.torch.intensity=p.down||Math.random()<(dist(p.pos,monster.position)<14?.2:.008)?.15:2.2;
+  if(p.down){if(up.some(q=>dist(q.pos,p.pos)<1.8))p.rev+=dt;else p.rev=0;
+   if(p.rev>3){p.down=false;p.safe=t+3;send(p,'You are back up. Move!',100)}}
+ });
+ fuses=fuses.filter(f=>{f.rotation.y+=dt*2;if(!up.some(p=>dist(p.pos,f.position)<1.2))return true;scene.remove(f);found++;all('Fuse found: '+found+' of 5',80);return false});
+ // monster CPU
+ const mp=monster.position,grace=performance.now()-start<5000;
+ if(!grace&&(think-=dt)<0){think=.4;
+  const heard=up.filter(p=>dist(p.pos,mp)<(p.noisy?36:18)).sort((a,b)=>dist(a.pos,mp)-dist(b.pos,mp))[0];
+  if(heard)path=bfs(mp,heard.pos);else if(!path.length)path=bfs(mp,spot(0));monster.hunting=!!heard}
+ const n=path[0];
+ if(n&&!grace){const d=dist(mp,n),v=(monster.hunting?4.6:2.8)*$('diff').value*(1+found*.05)*dt;
+  if(d<=v){mp.x=n.x;mp.z=n.z;path.shift()}else{mp.x+=(n.x-mp.x)/d*v;mp.z+=(n.z-mp.z)/d*v;monster.rotation.y=Math.atan2(n.x-mp.x,n.z-mp.z)}}
+ monster.userData.chase=monster.hunting;animate(monster,t,!grace);
+ up.forEach(p=>{if(!grace&&!(p.safe>t)&&dist(p.pos,mp)<1.3){p.down=true;p.rev=0;path=[];send(p,'You are down. A friend must stand next to you.',600);scare=1.3;screech()}});
+ const near=Math.min(99,...up.map(p=>dist(p.pos,mp)));
+ if(near<22&&(beat-=dt)<0){beat=.3+near/22;thump();setTimeout(thump,150);up.forEach(p=>{if(dist(p.pos,mp)<14&&p.conn.open)p.conn.send({hb:1})})}
+ exit.visible=found>=5;
+ if(players.size&&[...players.values()].every(p=>p.down))end('It got everyone');
+ else if(exit.visible&&up.length&&up.every(p=>dist(p.pos,exit.position)<3))end('You escaped Level 0');
+ $('hud').textContent=grace?'It wakes in a few seconds':found<5?'Fuses '+found+' / 5':'Exit open. Get to the green door';
+ // camera frames the team
+ const g=(up.length?up:[...players.values()]).map(p=>p.pos),cx=g.reduce((a,p)=>a+p.x,0)/g.length,cz=g.reduce((a,p)=>a+p.z,0)/g.length;
+ const h=Math.max(13,...g.map(p=>Math.hypot(p.x-cx,p.z-cz)*2.3));
+ cam.position.lerp(new THREE.Vector3(cx,h,cz+h*.45),.08);cam.lookAt(cam.position.x,0,cam.position.z-h*.45);
+}
+function end(msg){state='end';$('hud').textContent=msg;all(msg);setTimeout(()=>{state='menu';$('menu').hidden=false;$('hud').textContent='';players.forEach((p,id)=>{if(!p.conn.open)players.delete(id)});lobby()},6000)}
+$('go').onclick=begin;
+// audio: fluorescent hum + growl (click the TV page once to allow sound)
+function tone(f,vol,dur){if(!actx)return;const o=actx.createOscillator(),g=actx.createGain();o.type='sawtooth';o.frequency.value=f;g.gain.value=vol;o.connect(g).connect(actx.destination);o.start();if(dur){o.frequency.exponentialRampToValueAtTime(30,actx.currentTime+dur);o.stop(actx.currentTime+dur)}}
+function sound(){if(!actx){actx=new AudioContext();tone(120,.015)}actx.resume()}
+const thump=()=>tone(65,.3,.18);
+function screech(){[900,947,1310,90].forEach(f=>tone(f,.22,1.3))}
+let beat=0,scare=0;const eye=new THREE.PerspectiveCamera(60,1,.1,40),flash=new THREE.PointLight(0xffddcc,2,8);
+function jumpscare(dt){scare-=dt;const h=monster.userData.mixer?HEIGHT[monster.userData.type]*.88:monster.userData.type==='lanky'?2.75:1.45,a=monster.rotation.y,d=1+scare*.9,j=()=>(Math.random()-.5)*.15,p=monster.position;
+ eye.aspect=cam.aspect;eye.updateProjectionMatrix();eye.position.set(p.x+Math.sin(a)*d+j(),h+j(),p.z+Math.cos(a)*d+j());eye.lookAt(p.x,h,p.z);
+ flash.position.copy(eye.position);scene.add(flash);R.render(scene,eye);scene.remove(flash)}
+function paper(){const c=document.createElement('canvas');c.width=c.height=128;const x=c.getContext('2d');x.fillStyle='#b3a14c';x.fillRect(0,0,128,128);
+ x.fillStyle='#8f7f36';for(let i=0;i<128;i+=16)x.fillRect(i,0,4,128);
+ for(let i=0;i<14;i++){x.fillStyle='rgba(40,25,5,.18)';x.beginPath();x.arc(Math.random()*128,90+Math.random()*40,4+Math.random()*18,0,7);x.fill()}
+ return new THREE.CanvasTexture(c)}
+addEventListener('click',sound);
+let last=0;
+(function loop(ms){requestAnimationFrame(loop);const dt=Math.min(.05,(ms-last)/1000||0);last=ms;if(state==='play')step(dt,ms/1000);if(scare>0)jumpscare(dt);else if(scene)R.render(scene,cam)})(0);

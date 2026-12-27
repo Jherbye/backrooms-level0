@@ -1,0 +1,22 @@
+<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1"><link rel="stylesheet" href="style.css"><title>Level 0 models</title>
+<div class="screen" style="justify-content:flex-end"><h2 id="label"></h2><p>Drag to rotate</p><div class="row" id="btns"></div></div>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/fflate@0.6.9/umd/index.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/loaders/GLTFLoader.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/loaders/FBXLoader.js"></script>
+<script src="anim.js"></script>
+<script src="models.js"></script>
+<script>
+const R=new THREE.WebGLRenderer({antialias:true});R.domElement.className='game';R.setSize(innerWidth,innerHeight);R.setPixelRatio(devicePixelRatio);document.body.prepend(R.domElement);
+const sc=new THREE.Scene();sc.background=new THREE.Color(0x0c0b06);
+const cam=new THREE.PerspectiveCamera(40,innerWidth/innerHeight,.1,50);cam.position.set(0,2.2,9);cam.lookAt(0,.8,0);
+sc.add(new THREE.HemisphereLight(0xfff0c0,0x111108,.45));const d=new THREE.DirectionalLight(0xffffff,.6);d.position.set(2,4,5);sc.add(d);
+let m,rot=0,px=null;
+for(const[k,v]of Object.entries({...PLAYERS,...MONSTERS})){const b=document.createElement('button');b.textContent=v;b.onclick=()=>{if(m)sc.remove(m);m=makeModel(k);m.position.y=-.2;sc.add(m);document.getElementById('label').textContent=v;[...btns.children].forEach(c=>c.className='');b.className='on'};document.getElementById('btns').append(b)}
+const btns=document.getElementById('btns');btns.children[0].click();
+let mode=1;const mb=document.createElement('button');mb.textContent='Animation: walk';
+mb.onclick=()=>{mode=(mode+1)%3;mb.textContent='Animation: '+['idle','walk','chase'][mode]};btns.after(mb);
+addEventListener('pointerdown',e=>px=e.clientX);addEventListener('pointerup',()=>px=null);
+addEventListener('pointermove',e=>{if(px!==null){rot+=(e.clientX-px)*.012;px=e.clientX}});
+(function loop(t){requestAnimationFrame(loop);m.rotation.y=rot+(px===null?Math.sin(t/1500)*.4:0);m.userData.chase=mode===2;animate(m,t/1000,mode>0);R.render(sc,cam)})(0);
+</script>

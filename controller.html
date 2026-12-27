@@ -1,0 +1,32 @@
+<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1"><link rel="stylesheet" href="style.css"><title>Level 0 controller</title>
+<div class="screen" id="join"><h1>LEVEL 0</h1><input id="name" maxlength="10" placeholder="Your name">
+<p>Pick your character</p><div class="row" id="chars"></div><button id="go">Join game</button><p id="err"></p></div>
+<div id="pad" hidden><div id="info"><p id="msg"></p><br><button id="start">Start game</button></div><div id="stick"><div id="knob"></div></div><button id="run">RUN</button></div>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/peerjs/1.5.4/peerjs.min.js"></script>
+<script>
+const $=id=>document.getElementById(id),room=new URLSearchParams(location.search).get('room');
+let pid;try{pid=localStorage.pid}catch(e){}
+pid=pid||Math.random().toString(36).slice(2);try{localStorage.pid=pid}catch(e){}
+let char='hazmat',conn,x=0,y=0,run=false,sid=null;
+Object.entries({hazmat:'Hazmat',explorer:'Explorer',clerk:'Office Clerk',miner:'Miner'}).forEach(([k,v],i)=>{const b=document.createElement('button');b.textContent=v;if(!i)b.className='on';
+ b.onclick=()=>{char=k;[...$('chars').children].forEach(c=>c.className='');b.className='on'};$('chars').append(b)});
+$('go').onclick=()=>{
+ if(!room){$('err').textContent='Scan the QR code on the TV.';return}
+ const hello=()=>conn.send({t:'join',pid,char,name:$('name').value||'Player'});
+ if(conn&&conn.open)return hello();
+ $('err').textContent='Connecting…';const peer=new Peer();
+ peer.on('error',()=>{$('err').textContent='Could not reach the TV. Check the code and try again.'});
+ peer.on('open',()=>{conn=peer.connect('lvl0-'+room);
+  conn.on('open',hello);
+  conn.on('data',d=>{if(d.hb){if(navigator.vibrate)navigator.vibrate([60,90,60]);return}if(d.msg.startsWith('Room is')){$('err').textContent=d.msg;return}$('join').hidden=true;$('pad').hidden=false;$('msg').textContent=d.msg;$('start').hidden=!d.msg.startsWith('You are in');if(d.v&&navigator.vibrate)navigator.vibrate(d.v)});
+  conn.on('close',()=>{$('join').hidden=false;$('pad').hidden=true;$('err').textContent='Disconnected. Tap Join to return.'})})};
+$('start').onclick=()=>conn.send({t:'start'});
+const s=$('stick'),k=$('knob');
+function drag(e){const r=s.getBoundingClientRect();x=(e.clientX-r.left-85)/60;y=(e.clientY-r.top-85)/60;const l=Math.max(1,Math.hypot(x,y));x/=l;y/=l;k.style.transform='translate('+x*55+'px,'+y*55+'px)'}
+s.onpointerdown=e=>{sid=e.pointerId;s.setPointerCapture(sid);drag(e)};
+s.onpointermove=e=>{if(e.pointerId===sid)drag(e)};
+s.onpointerup=s.onpointercancel=()=>{sid=null;x=y=0;k.style.transform=''};
+$('run').onpointerdown=e=>{run=true;$('run').setPointerCapture(e.pointerId);$('run').className='on'};
+$('run').onpointerup=$('run').onpointercancel=()=>{run=false;$('run').className=''};
+setInterval(()=>{if(conn&&conn.open&&!$('pad').hidden)conn.send({t:'in',x,y,run})},50);
+</script>
