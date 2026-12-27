@@ -1,5 +1,5 @@
 const $=id=>document.getElementById(id);
-const N=21,S=4,players=new Map();
+const N=41,S=4,players=new Map();
 let grid,monster,fuses,exit,state='menu',path=[],think=0,start=0,found=0,actx;
 const R=new THREE.WebGLRenderer({antialias:true});R.domElement.className='game';R.setSize(innerWidth,innerHeight);document.body.prepend(R.domElement);
 let scene;
@@ -8,7 +8,7 @@ onresize=()=>R.setSize(innerWidth,innerHeight);
 // Room + phones
 const code=Math.random().toString(36).slice(2,7).toUpperCase();
 const peer=new Peer('lvl0-'+code);
-peer.on('open',()=>{const u=new URL('controller.html?room='+code,location.href).href;new QRCode($('qr'),{text:u,width:200,height:200});$('code').textContent='Room '+code});
+peer.on('open',()=>{const u=new URL('controller.html?v=6&room='+code,location.href).href;new QRCode($('qr'),{text:u,width:200,height:200});$('code').textContent='Room '+code});
 peer.on('error',e=>$('code').textContent='Connection problem ('+e.type+'). Reload the page.');
 peer.on('connection',c=>{
  c.on('data',d=>{
@@ -30,11 +30,23 @@ const all=(m,v)=>players.forEach(p=>send(p,m,v));
 
 // Maze
 function maze(){
- grid=Array.from({length:N},()=>Array(N).fill(1));const st=[[1,1]];grid[1][1]=0;
- while(st.length){const[x,y]=st[st.length-1];const o=[[2,0],[-2,0],[0,2],[0,-2]].filter(([a,b])=>grid[y+b]?.[x+a]===1&&x+a>0&&x+a<N-1);
-  if(!o.length){st.pop();continue}const[a,b]=o[Math.random()*o.length|0];grid[y+b/2][x+a/2]=grid[y+b][x+a]=0;st.push([x+a,y+b])}
- for(let y=1;y<N-1;y++)for(let x=1;x<N-1;x++)if(Math.random()<.42)grid[y][x]=0;
+ let reached;
+ do{grid=Array.from({length:N},(_,y)=>Array.from({length:N},(_,x)=>x&&y&&x<N-1&&y<N-1?0:1));
+  for(let i=0;i<190;i++){const x=1+Math.random()*(N-2)|0,y=1+Math.random()*(N-2)|0,h=Math.random()<.5,len=1+Math.random()*6|0;
+   for(let j=0;j<len;j++){const a=x+(h?j:0),b=y+(h?0:j);if(a<N-1&&b<N-1&&(a>3||b>3))grid[b][a]=1}}
+  // keep only what can be reached from the start
+  const seen=new Set(['1,1']),q=[[1,1]];
+  while(q.length){const[x,y]=q.pop();for(const[a,b]of[[x+1,y],[x-1,y],[x,y+1],[x,y-1]])if(grid[b][a]===0&&!seen.has(a+','+b)){seen.add(a+','+b);q.push([a,b])}}
+  grid.forEach((r,y)=>r.forEach((v,x)=>{if(!v&&!seen.has(x+','+y))r[x]=1}));reached=seen.size;
+ }while(reached<N*N*.55);
 }
+// tells a phone which way the nearest goal is
+function guide(p){
+ const goals=fuses.length?fuses.map(f=>f.position):[exit.position],t=goals.sort((a,b)=>dist(a,p.pos)-dist(b,p.pos))[0];
+ let a=Math.atan2(t.x-p.pos.x,t.z-p.pos.z)-p.yaw;a=Math.atan2(Math.sin(a),Math.cos(a));
+ send(p,(fuses.length?'Fuse: ':'Exit: ')+(Math.abs(a)<.8?'ahead':Math.abs(a)>2.35?'behind':a>0?'left':'right')+', '+Math.round(dist(p.pos,t))+' m');
+}
+let tick=0;
 const open=(x,z)=>grid[Math.round(z/S)]?.[Math.round(x/S)]===0;
 const free=(x,z,r=.5)=>[[r,r],[r,-r],[-r,r],[-r,-r]].every(([a,b])=>open(x+a,z+b));
 const dist=(a,b)=>Math.hypot(a.x-b.x,a.z-b.z);
@@ -47,13 +59,16 @@ function begin(){
  const floor=part(scene,box(N*S,.2,N*S),0x8c7d3c,(N-1)*S/2,-.1,(N-1)*S/2);
  const cells=[];grid.forEach((r,y)=>r.forEach((v,x)=>v&&cells.push([x,y])));
  const walls=new THREE.InstancedMesh(box(S,3.8,S),new THREE.MeshStandardMaterial({map:paper()}),cells.length),m=new THREE.Matrix4();
- cells.forEach(([x,y],i)=>walls.setMatrixAt(i,m.makeTranslation(x*S,1.9,y*S)));scene.add(walls);part(scene,box(N*S,.2,N*S),0x6e6540,(N-1)*S/2,3.9,(N-1)*S/2);
+ cells.forEach(([x,y],i)=>walls.setMatrixAt(i,m.makeTranslation(x*S,1.9,y*S)));scene.add(walls);
+ const lamps=[];for(let y=2;y<N-1;y+=3)for(let x=2;x<N-1;x+=3)if(!grid[y][x])lamps.push([x,y]);
+ const panel=new THREE.InstancedMesh(box(1.8,.05,1.8),new THREE.MeshBasicMaterial({color:0x7d7748}),lamps.length);
+ lamps.forEach(([x,y],i)=>panel.setMatrixAt(i,m.makeTranslation(x*S,3.78,y*S)));scene.add(panel);part(scene,box(N*S,.2,N*S),0x6e6540,(N-1)*S/2,3.9,(N-1)*S/2);
  players.forEach(p=>{p.model=makeModel(p.char,p.color);p.pos=p.model.position;p.pos.set(S+(p.slot%2)*.8,0,S+(p.slot>1)*.8);p.down=false;p.rev=0;p.yaw=0;p.pitch=0;p.scare=0;p.stam=1;
-  p.light=new THREE.PointLight(0xfff5cc,.45,6);p.torch=new THREE.SpotLight(0xfff1c0,2.2,20,.48,.6);scene.add(p.model,p.light,p.torch,p.torch.target);send(p,'Find 5 fuses. Then everyone reaches the green exit.')});
- monster=makeModel($('mon').value);const s=spot(45);monster.position.set(s.x,0,s.z);
+  p.light=new THREE.PointLight(0xfff5cc,.45,6);p.torch=new THREE.SpotLight(0xfff1c0,2.2,20,.48,.6);scene.add(p.model,p.light,p.torch,p.torch.target);p.beacon=part(scene,cyl(.08,.08,3.6),0x33ff66,0,1.8,0,true);p.beacon.visible=false;send(p,'Find 5 fuses. Then everyone reaches the green exit.')});
+ monster=makeModel($('mon').value);const s=spot(60);monster.position.set(s.x,0,s.z);
  const red=new THREE.PointLight(0xff1100,.5,5);red.position.set(0,2.5,1);monster.add(red);scene.add(monster);
- fuses=Array.from({length:5},()=>{const p=spot(16),f=part(scene,cyl(.25,.25,.8),0x55ffee,p.x,.8,p.z,true);return f});
- const e=spot(50);exit=part(scene,box(2,3,.4),0x33ff66,e.x,1.5,e.z,true);
+ fuses=Array.from({length:5},()=>{const p=spot(30),f=part(scene,cyl(.25,.25,.8),0x55ffee,p.x,.8,p.z,true);return f});
+ const e=spot(100);exit=part(scene,box(2,3,.4),0x33ff66,e.x,1.5,e.z,true);
  found=0;path=[];think=0;start=performance.now();state='play';$('menu').hidden=true;
 }
 function bfs(from,to){
@@ -72,26 +87,29 @@ function step(dt,t){
   animate(p.model,t,moving);p.model.rotation.x=p.down?-1.45:0;p.light.position.set(p.pos.x,2.4,p.pos.z);
   p.torch.position.set(p.pos.x,1.6,p.pos.z);const k=Math.cos(p.pitch)*6;p.torch.target.position.set(p.pos.x+Math.sin(p.yaw)*k,1.6+Math.sin(p.pitch)*6,p.pos.z+Math.cos(p.yaw)*k);
   p.torch.intensity=p.down||Math.random()<(dist(p.pos,monster.position)<14?.2:.008)?.15:2.2;
-  if(p.down){if(up.some(q=>dist(q.pos,p.pos)<1.8))p.rev+=dt;else p.rev=0;
-   if(p.rev>3){p.down=false;p.safe=t+3;send(p,'You are back up. Move!',100)}}
+  p.beacon.visible=p.down;p.beacon.position.set(p.pos.x,1.8,p.pos.z);
+  if(p.down){if(up.some(q=>dist(q.pos,p.pos)<3)){if(!p.rev)send(p,'A friend is reviving you…');p.rev+=dt}else p.rev=Math.max(0,p.rev-dt);
+   if(p.rev>1){p.down=false;p.rev=0;p.safe=t+5;send(p,'You are back up. Move!',100)}}
  });
  fuses=fuses.filter(f=>{f.rotation.y+=dt*2;if(!up.some(p=>dist(p.pos,f.position)<1.2))return true;scene.remove(f);found++;all('Fuse found: '+found+' of 5',80);return false});
+ if((tick-=dt)<0){tick=1;up.forEach(guide)}
  // monster CPU
  const mp=monster.position,grace=performance.now()-start<5000;
  if(!grace&&(think-=dt)<0){think=.4;
   const heard=up.filter(p=>dist(p.pos,mp)<(p.noisy?36:18)).sort((a,b)=>dist(a.pos,mp)-dist(b.pos,mp))[0];
-  if(heard)path=bfs(mp,heard.pos);else if(!path.length)path=bfs(mp,spot(0));monster.hunting=!!heard}
+  if(heard)path=bfs(mp,heard.pos);else if(!path.length)path=bfs(mp,up.length&&Math.random()<.6?up[Math.random()*up.length|0].pos:spot(0));monster.hunting=!!heard}
  const n=path[0];
  if(n&&!grace){const d=dist(mp,n),v=(monster.hunting?4.6:2.8)*$('diff').value*(1+found*.05)*dt;
   if(d<=v){mp.x=n.x;mp.z=n.z;path.shift()}else{mp.x+=(n.x-mp.x)/d*v;mp.z+=(n.z-mp.z)/d*v;monster.rotation.y=Math.atan2(n.x-mp.x,n.z-mp.z)}}
  monster.userData.chase=monster.hunting;animate(monster,t,!grace);
- up.forEach(p=>{if(!grace&&!(p.safe>t)&&dist(p.pos,mp)<1.3){p.down=true;p.rev=0;path=[];send(p,'You are down. A friend must stand next to you.',600);p.scare=1.3;screech()}});
+ up.forEach(p=>{if(!grace&&!(p.safe>t)&&dist(p.pos,mp)<1.3){p.down=true;p.rev=0;path=bfs(mp,spot(40));think=4;monster.hunting=false;send(p,'You are down. A friend must stand next to you.',600);p.scare=1.3;screech()}});
  const near=Math.min(99,...up.map(p=>dist(p.pos,mp)));
  if(near<22&&(beat-=dt)<0){beat=.3+near/22;thump();setTimeout(thump,150);up.forEach(p=>{if(dist(p.pos,mp)<14&&p.conn.open)p.conn.send({hb:1})})}
  exit.visible=found>=5;
  if(players.size&&[...players.values()].every(p=>p.down))end('It got everyone');
  else if(exit.visible&&up.length&&up.every(p=>dist(p.pos,exit.position)<3))end('You escaped Level 0');
  $('hud').textContent=grace?'It wakes in a few seconds':found<5?'Fuses '+found+' / 5':'Exit open. Get to the green door';
+ players.forEach(p=>{if(p.down)$('hud').textContent+=' | '+p.name+' is down: go to the green light'});
 }
 function end(msg){state='end';$('hud').textContent=msg;all(msg);setTimeout(()=>{state='menu';$('menu').hidden=false;$('hud').textContent='';players.forEach((p,id)=>{if(!p.conn.open)players.delete(id)});lobby()},6000)}
 $('go').onclick=begin;

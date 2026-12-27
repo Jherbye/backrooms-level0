@@ -8,7 +8,7 @@ TV shows the game, phones are controllers (1-4 players).
 
 ## Play
 Collect 5 fuses, then all standing players meet at the green door.
-Running is faster but louder. Stand next to a downed friend for 3 s to revive.
+Running is faster but louder. Get close to a downed friend (green light) for 1 s to revive.
 
 ## Controls
 Phone held sideways: left stick moves, right pad looks around, Run button toggles sprint. The TV is split into one first-person view per player.
