@@ -14,3 +14,10 @@ canvas.game{position:fixed;inset:0}
 #knob{position:absolute;left:52px;top:52px;width:60px;height:60px;background:#f3ebb4;border-radius:50%}
 #run{position:absolute;right:8%;bottom:14%;width:110px;height:110px;border-radius:50%}
 #info{position:absolute;top:20px;width:100%;text-align:center;padding:0 12px}
+#info{left:0;width:48%;top:10px;font-size:14px}
+#stick{left:5%;bottom:8%}
+#look{position:absolute;right:2%;top:80px;bottom:4%;width:48%;border:2px dashed #f3ebb4;border-radius:16px;display:flex;align-items:center;justify-content:center;touch-action:none}
+#run{right:2%;top:10px;bottom:auto;width:150px;height:60px;border-radius:30px}
+#turn{display:none}
+@media (orientation:portrait){#turn{display:flex;position:fixed;inset:0;z-index:9;background:#2b260f;align-items:center;justify-content:center;text-align:center;padding:24px;font-size:26px}}
+@media (max-height:500px){#join{gap:8px;justify-content:safe center;overflow:auto}#join h1{font-size:32px}#join button,#join input{padding:8px 12px}}

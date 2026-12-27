@@ -2,8 +2,8 @@ const $=id=>document.getElementById(id);
 const N=21,S=4,players=new Map();
 let grid,monster,fuses,exit,state='menu',path=[],think=0,start=0,found=0,actx;
 const R=new THREE.WebGLRenderer({antialias:true});R.domElement.className='game';R.setSize(innerWidth,innerHeight);document.body.prepend(R.domElement);
-const cam=new THREE.PerspectiveCamera(50,innerWidth/innerHeight,.1,300);let scene;
-onresize=()=>{cam.aspect=innerWidth/innerHeight;cam.updateProjectionMatrix();R.setSize(innerWidth,innerHeight)};
+let scene;
+onresize=()=>R.setSize(innerWidth,innerHeight);
 
 // Room + phones
 const code=Math.random().toString(36).slice(2,7).toUpperCase();
@@ -19,7 +19,7 @@ peer.on('connection',c=>{
     p={color:COLORS[[0,1,2,3].find(i=>![...players.values()].some(q=>q.slot===i))],slot:[0,1,2,3].find(i=>![...players.values()].some(q=>q.slot===i)),x:0,y:0,stam:1};players.set(d.pid,p)}
    c.pid=d.pid;p.conn=c;p.name=d.name;if(state==='menu')p.char=d.char;lobby();return}
   if(!p)return;
-  if(d.t==='in'){p.x=Math.max(-1,Math.min(1,+d.x||0));p.y=Math.max(-1,Math.min(1,+d.y||0));p.run=d.run}
+  if(d.t==='in'){p.x=Math.max(-1,Math.min(1,+d.x||0));p.y=Math.max(-1,Math.min(1,+d.y||0));p.run=d.run;p.yaw=(p.yaw||0)-(+d.dx||0)*.007;p.pitch=Math.max(-1.2,Math.min(1.2,(p.pitch||0)-(+d.dy||0)*.006))}
   if(d.t==='start')begin();
  });
  c.on('close',()=>{const p=players.get(c.pid);if(!p||p.conn!==c)return;p.x=p.y=0;if(state==='menu'){players.delete(c.pid);lobby()}});
@@ -46,9 +46,9 @@ function begin(){
  scene.add(new THREE.HemisphereLight(0xfff3a0,0x222010,.09));
  const floor=part(scene,box(N*S,.2,N*S),0x8c7d3c,(N-1)*S/2,-.1,(N-1)*S/2);
  const cells=[];grid.forEach((r,y)=>r.forEach((v,x)=>v&&cells.push([x,y])));
- const walls=new THREE.InstancedMesh(box(S,2.6,S),new THREE.MeshStandardMaterial({map:paper()}),cells.length),m=new THREE.Matrix4();
- cells.forEach(([x,y],i)=>walls.setMatrixAt(i,m.makeTranslation(x*S,1.3,y*S)));scene.add(walls);
- players.forEach(p=>{p.model=makeModel(p.char,p.color);p.pos=p.model.position;p.pos.set(S+(p.slot%2)*.8,0,S+(p.slot>1)*.8);p.down=false;p.rev=0;p.stam=1;
+ const walls=new THREE.InstancedMesh(box(S,3.8,S),new THREE.MeshStandardMaterial({map:paper()}),cells.length),m=new THREE.Matrix4();
+ cells.forEach(([x,y],i)=>walls.setMatrixAt(i,m.makeTranslation(x*S,1.9,y*S)));scene.add(walls);part(scene,box(N*S,.2,N*S),0x6e6540,(N-1)*S/2,3.9,(N-1)*S/2);
+ players.forEach(p=>{p.model=makeModel(p.char,p.color);p.pos=p.model.position;p.pos.set(S+(p.slot%2)*.8,0,S+(p.slot>1)*.8);p.down=false;p.rev=0;p.yaw=0;p.pitch=0;p.scare=0;p.stam=1;
   p.light=new THREE.PointLight(0xfff5cc,.45,6);p.torch=new THREE.SpotLight(0xfff1c0,2.2,20,.48,.6);scene.add(p.model,p.light,p.torch,p.torch.target);send(p,'Find 5 fuses. Then everyone reaches the green exit.')});
  monster=makeModel($('mon').value);const s=spot(45);monster.position.set(s.x,0,s.z);
  const red=new THREE.PointLight(0xff1100,.5,5);red.position.set(0,2.5,1);monster.add(red);scene.add(monster);
@@ -68,9 +68,9 @@ function step(dt,t){
  players.forEach(p=>{
   const moving=!p.down&&Math.hypot(p.x,p.y)>.15,run=moving&&p.run&&p.stam>.05;p.noisy=run;
   p.stam=Math.max(0,Math.min(1,p.stam+(run?-.3:.15)*dt));
-  if(moving){const v=(run?6.5:4)*dt;move(p.pos,p.x*v,p.y*v,.45);p.model.rotation.y=Math.atan2(p.x,p.y)}
+  if(moving){const v=(run?6.5:4)*dt;const s=Math.sin(p.yaw),c=Math.cos(p.yaw);move(p.pos,(-p.y*s-p.x*c)*v,(-p.y*c+p.x*s)*v,.45)}p.model.rotation.y=p.yaw;
   animate(p.model,t,moving);p.model.rotation.x=p.down?-1.45:0;p.light.position.set(p.pos.x,2.4,p.pos.z);
-  const a=p.model.rotation.y;p.torch.position.set(p.pos.x,1.8,p.pos.z);p.torch.target.position.set(p.pos.x+Math.sin(a)*6,0,p.pos.z+Math.cos(a)*6);
+  p.torch.position.set(p.pos.x,1.6,p.pos.z);const k=Math.cos(p.pitch)*6;p.torch.target.position.set(p.pos.x+Math.sin(p.yaw)*k,1.6+Math.sin(p.pitch)*6,p.pos.z+Math.cos(p.yaw)*k);
   p.torch.intensity=p.down||Math.random()<(dist(p.pos,monster.position)<14?.2:.008)?.15:2.2;
   if(p.down){if(up.some(q=>dist(q.pos,p.pos)<1.8))p.rev+=dt;else p.rev=0;
    if(p.rev>3){p.down=false;p.safe=t+3;send(p,'You are back up. Move!',100)}}
@@ -85,17 +85,13 @@ function step(dt,t){
  if(n&&!grace){const d=dist(mp,n),v=(monster.hunting?4.6:2.8)*$('diff').value*(1+found*.05)*dt;
   if(d<=v){mp.x=n.x;mp.z=n.z;path.shift()}else{mp.x+=(n.x-mp.x)/d*v;mp.z+=(n.z-mp.z)/d*v;monster.rotation.y=Math.atan2(n.x-mp.x,n.z-mp.z)}}
  monster.userData.chase=monster.hunting;animate(monster,t,!grace);
- up.forEach(p=>{if(!grace&&!(p.safe>t)&&dist(p.pos,mp)<1.3){p.down=true;p.rev=0;path=[];send(p,'You are down. A friend must stand next to you.',600);scare=1.3;screech()}});
+ up.forEach(p=>{if(!grace&&!(p.safe>t)&&dist(p.pos,mp)<1.3){p.down=true;p.rev=0;path=[];send(p,'You are down. A friend must stand next to you.',600);p.scare=1.3;screech()}});
  const near=Math.min(99,...up.map(p=>dist(p.pos,mp)));
  if(near<22&&(beat-=dt)<0){beat=.3+near/22;thump();setTimeout(thump,150);up.forEach(p=>{if(dist(p.pos,mp)<14&&p.conn.open)p.conn.send({hb:1})})}
  exit.visible=found>=5;
  if(players.size&&[...players.values()].every(p=>p.down))end('It got everyone');
  else if(exit.visible&&up.length&&up.every(p=>dist(p.pos,exit.position)<3))end('You escaped Level 0');
  $('hud').textContent=grace?'It wakes in a few seconds':found<5?'Fuses '+found+' / 5':'Exit open. Get to the green door';
- // camera frames the team
- const g=(up.length?up:[...players.values()]).map(p=>p.pos),cx=g.reduce((a,p)=>a+p.x,0)/g.length,cz=g.reduce((a,p)=>a+p.z,0)/g.length;
- const h=Math.max(13,...g.map(p=>Math.hypot(p.x-cx,p.z-cz)*2.3));
- cam.position.lerp(new THREE.Vector3(cx,h,cz+h*.45),.08);cam.lookAt(cam.position.x,0,cam.position.z-h*.45);
 }
 function end(msg){state='end';$('hud').textContent=msg;all(msg);setTimeout(()=>{state='menu';$('menu').hidden=false;$('hud').textContent='';players.forEach((p,id)=>{if(!p.conn.open)players.delete(id)});lobby()},6000)}
 $('go').onclick=begin;
@@ -104,14 +100,22 @@ function tone(f,vol,dur){if(!actx)return;const o=actx.createOscillator(),g=actx.
 function sound(){if(!actx){actx=new AudioContext();tone(120,.015)}actx.resume()}
 const thump=()=>tone(65,.3,.18);
 function screech(){[900,947,1310,90].forEach(f=>tone(f,.22,1.3))}
-let beat=0,scare=0;const eye=new THREE.PerspectiveCamera(60,1,.1,40),flash=new THREE.PointLight(0xffddcc,2,8);
-function jumpscare(dt){scare-=dt;const h=monster.userData.mixer?HEIGHT[monster.userData.type]*.88:monster.userData.type==='lanky'?2.75:1.45,a=monster.rotation.y,d=1+scare*.9,j=()=>(Math.random()-.5)*.15,p=monster.position;
- eye.aspect=cam.aspect;eye.updateProjectionMatrix();eye.position.set(p.x+Math.sin(a)*d+j(),h+j(),p.z+Math.cos(a)*d+j());eye.lookAt(p.x,h,p.z);
- flash.position.copy(eye.position);scene.add(flash);R.render(scene,eye);scene.remove(flash)}
+let beat=0,scare=0;const eye=new THREE.PerspectiveCamera(70,1,.1,80);eye.rotation.order='YXZ';
+// split screen: one first-person view per player
+function draw(dt){
+ const list=[...players.values()].filter(p=>p.model),n=list.length,W=innerWidth,H=innerHeight,cols=n>1?2:1,rows=n>2?2:1,w=W/cols,h=H/rows;
+ R.setScissorTest(false);R.clear();R.setScissorTest(true);
+ list.forEach((p,i)=>{const x=i%cols*w,y=H-(Math.floor(i/cols)+1)*h;R.setViewport(x,y,w,h);R.setScissor(x,y,w,h);eye.aspect=w/h;eye.updateProjectionMatrix();
+  if(p.scare>0){p.scare-=dt;const m=monster.position,a=monster.rotation.y,d=1+p.scare*.9,t=monster.userData.mixer?HEIGHT[monster.userData.type]*.88:monster.userData.type==='lanky'?2.75:1.45,j=()=>(Math.random()-.5)*.15;
+   eye.position.set(m.x+Math.sin(a)*d+j(),t+j(),m.z+Math.cos(a)*d+j());eye.lookAt(m.x,t,m.z);eye.add(flash);scene.add(eye);R.render(scene,eye);eye.remove(flash);scene.remove(eye)}
+  else{eye.position.set(p.pos.x,p.down?.4:1.75,p.pos.z);eye.rotation.set(p.pitch,p.yaw+Math.PI,p.down?.5:0);p.model.visible=false;R.render(scene,eye);p.model.visible=true}
+ });
+}
+const flash=new THREE.PointLight(0xffddcc,2,8);
 function paper(){const c=document.createElement('canvas');c.width=c.height=128;const x=c.getContext('2d');x.fillStyle='#b3a14c';x.fillRect(0,0,128,128);
  x.fillStyle='#8f7f36';for(let i=0;i<128;i+=16)x.fillRect(i,0,4,128);
  for(let i=0;i<14;i++){x.fillStyle='rgba(40,25,5,.18)';x.beginPath();x.arc(Math.random()*128,90+Math.random()*40,4+Math.random()*18,0,7);x.fill()}
  return new THREE.CanvasTexture(c)}
 addEventListener('click',sound);
 let last=0;
-(function loop(ms){requestAnimationFrame(loop);const dt=Math.min(.05,(ms-last)/1000||0);last=ms;if(state==='play')step(dt,ms/1000);if(scare>0)jumpscare(dt);else if(scene)R.render(scene,cam)})(0);
+(function loop(ms){requestAnimationFrame(loop);const dt=Math.min(.05,(ms-last)/1000||0);last=ms;if(state==='play')step(dt,ms/1000);if(scene)draw(dt)})(0);

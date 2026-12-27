@@ -10,6 +10,9 @@ TV shows the game, phones are controllers (1-4 players).
 Collect 5 fuses, then all standing players meet at the green door.
 Running is faster but louder. Stand next to a downed friend for 3 s to revive.
 
+## Controls
+Phone held sideways: left stick moves, right pad looks around, Run button toggles sprint. The TV is split into one first-person view per player.
+
 ## Notes
 - Needs internet: PeerJS public server pairs phones with the TV. Some strict Wi-Fi networks block it.
 - Models are in `models.js`; view them at `gallery.html`.

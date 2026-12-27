@@ -1,7 +1,8 @@
 <!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1"><link rel="stylesheet" href="style.css"><title>Level 0 controller</title>
 <div class="screen" id="join"><h1>LEVEL 0</h1><input id="name" maxlength="10" placeholder="Your name">
 <p>Pick your character</p><div class="row" id="chars"></div><button id="go">Join game</button><p id="err"></p></div>
-<div id="pad" hidden><div id="info"><p id="msg"></p><br><button id="start">Start game</button></div><div id="stick"><div id="knob"></div></div><button id="run">RUN</button></div>
+<div id="turn">Turn your phone sideways</div>
+<div id="pad" hidden><div id="info"><p id="msg"></p><br><button id="start">Start game</button></div><div id="stick"><div id="knob"></div></div><div id="look">Drag to look</div><button id="run">Run: off</button></div>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/peerjs/1.5.4/peerjs.min.js"></script>
 <script>
 const $=id=>document.getElementById(id),room=new URLSearchParams(location.search).get('room');
@@ -11,6 +12,7 @@ let char='hazmat',conn,x=0,y=0,run=false,sid=null;
 Object.entries({hazmat:'Hazmat',explorer:'Explorer',clerk:'Office Clerk',miner:'Miner'}).forEach(([k,v],i)=>{const b=document.createElement('button');b.textContent=v;if(!i)b.className='on';
  b.onclick=()=>{char=k;[...$('chars').children].forEach(c=>c.className='');b.className='on'};$('chars').append(b)});
 $('go').onclick=()=>{
+ document.documentElement.requestFullscreen?.().then(()=>screen.orientation.lock('landscape')).catch(()=>{});
  if(!room){$('err').textContent='Scan the QR code on the TV.';return}
  const hello=()=>conn.send({t:'join',pid,char,name:$('name').value||'Player'});
  if(conn&&conn.open)return hello();
@@ -26,7 +28,10 @@ function drag(e){const r=s.getBoundingClientRect();x=(e.clientX-r.left-85)/60;y=
 s.onpointerdown=e=>{sid=e.pointerId;s.setPointerCapture(sid);drag(e)};
 s.onpointermove=e=>{if(e.pointerId===sid)drag(e)};
 s.onpointerup=s.onpointercancel=()=>{sid=null;x=y=0;k.style.transform=''};
-$('run').onpointerdown=e=>{run=true;$('run').setPointerCapture(e.pointerId);$('run').className='on'};
-$('run').onpointerup=$('run').onpointercancel=()=>{run=false;$('run').className=''};
-setInterval(()=>{if(conn&&conn.open&&!$('pad').hidden)conn.send({t:'in',x,y,run})},50);
+$('run').onpointerdown=()=>{run=!run;$('run').className=run?'on':'';$('run').textContent='Run: '+(run?'on':'off')};
+const L=$('look');let lid=null,px,py,dx=0,dy=0;
+L.onpointerdown=e=>{lid=e.pointerId;px=e.clientX;py=e.clientY;L.setPointerCapture(lid)};
+L.onpointermove=e=>{if(e.pointerId!==lid)return;dx+=e.clientX-px;dy+=e.clientY-py;px=e.clientX;py=e.clientY};
+L.onpointerup=L.onpointercancel=()=>lid=null;
+setInterval(()=>{if(conn&&conn.open&&!$('pad').hidden){conn.send({t:'in',x,y,run,dx,dy});dx=dy=0}},33);
 </script>
